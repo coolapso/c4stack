@@ -3,6 +3,7 @@ package smtp
 import (
 	"bufio"
 	"context"
+	"encoding/base64"
 	"io"
 	"mime"
 	"mime/multipart"
@@ -227,5 +228,90 @@ func TestSendNeedsSTARTTLSOffLoopback(t *testing.T) {
 	_, err := s.Send(context.Background(), email.Message{To: "ann@example.com", Subject: "s", Text: "t"})
 	if err == nil || !strings.Contains(err.Error(), "STARTTLS") {
 		t.Fatalf("err %v", err)
+	}
+}
+
+func TestSendNews(t *testing.T) {
+	srv := newFakeServer(t, false)
+	s, err := New(Config{URL: "smtp://" + srv.addr, From: "news@acme.example"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	png := []byte("\x89PNG\r\n\x1a\n" + strings.Repeat("x", 100))
+	if _, err := s.Send(context.Background(), email.Message{
+		To:          "ann@example.com",
+		Subject:     "What's new",
+		Text:        "News.\n",
+		HTML:        `<p>News.</p><img src="cid:chart@acme.example" alt="A chart">`,
+		Unsubscribe: "https://acme.example/unsubscribe?t=abc",
+		Inline:      []email.Inline{{ContentID: "chart@acme.example", Name: "chart.png", ContentType: "image/png", Data: png}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	srv.mu.Lock()
+	defer srv.mu.Unlock()
+	msg, err := mail.ReadMessage(strings.NewReader(srv.data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if msg.Header.Get("List-Unsubscribe") != "<https://acme.example/unsubscribe?t=abc>" ||
+		msg.Header.Get("List-Unsubscribe-Post") != "List-Unsubscribe=One-Click" {
+		t.Fatalf("headers: %v", msg.Header)
+	}
+	_, params, _ := mime.ParseMediaType(msg.Header.Get("Content-Type"))
+	alt := multipart.NewReader(msg.Body, params["boundary"])
+	if _, err := alt.NextRawPart(); err != nil { // the text
+		t.Fatal(err)
+	}
+	related, err := alt.NextRawPart()
+	if err != nil {
+		t.Fatal(err)
+	}
+	mediaType, rparams, err := mime.ParseMediaType(related.Header.Get("Content-Type"))
+	if err != nil || mediaType != "multipart/related" || rparams["type"] != "text/html" {
+		t.Fatalf("second part %q: %v", related.Header.Get("Content-Type"), err)
+	}
+	inner := multipart.NewReader(related, rparams["boundary"])
+	html, err := inner.NextRawPart()
+	if err != nil || html.Header.Get("Content-Type") != "text/html; charset=utf-8" {
+		t.Fatalf("html part: %v", err)
+	}
+	img, err := inner.NextRawPart()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if img.Header.Get("Content-ID") != "<chart@acme.example>" || img.Header.Get("Content-Type") != "image/png" ||
+		img.Header.Get("Content-Disposition") != "inline; filename=chart.png" || img.Header.Get("Content-Transfer-Encoding") != "base64" {
+		t.Fatalf("image headers: %v", img.Header)
+	}
+	raw, _ := io.ReadAll(img)
+	for _, line := range strings.Split(strings.TrimRight(string(raw), "\r\n"), "\r\n") {
+		if len(line) > 76 {
+			t.Fatalf("a base64 line of %d characters", len(line))
+		}
+	}
+	data, err := base64.StdEncoding.DecodeString(strings.ReplaceAll(string(raw), "\r\n", ""))
+	if err != nil || string(data) != string(png) {
+		t.Fatalf("image data: %v", err)
+	}
+	if _, err := inner.NextRawPart(); err != io.EOF {
+		t.Fatalf("more parts: %v", err)
+	}
+}
+
+func TestSendRefusesBadExtras(t *testing.T) {
+	srv := newFakeServer(t, false)
+	s, _ := New(Config{URL: "smtp://" + srv.addr, From: "news@acme.example"})
+	img := []email.Inline{{ContentID: "a@acme.example", Name: "a.png", ContentType: "image/png", Data: []byte("x")}}
+	for _, m := range []email.Message{
+		{Unsubscribe: "https://acme.example/u>\r\nBcc: x@example.com"},
+		{Unsubscribe: "javascript:alert(1)"},
+		{Inline: img}, // no HTML
+		{HTML: "<p>x</p>", Inline: append(img, img...)},
+	} {
+		m.To, m.Subject, m.Text = "ann@example.com", "s", "t"
+		if _, err := s.Send(context.Background(), m); err == nil {
+			t.Errorf("sent %+v", m)
+		}
 	}
 }

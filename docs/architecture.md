@@ -37,6 +37,7 @@ registers.
 | `email` | The email sender interface, and emails written once as text and HTML in an app's layout |
 | `email/scaleway` | The Scaleway Transactional Email adapter |
 | `email/smtp` | An SMTP adapter, for development with a local mail catcher such as Mailpit |
+| `email/lettermint` | The Lettermint adapter, for mail people subscribe to, such as news, through a broadcast route |
 | `cmd/c4stack` | The app generator |
 
 PostgreSQL connection and migration code lives in `internal/postgres`. Apps reach it
@@ -1397,10 +1398,21 @@ applies the provider's state, running the `OnChange` hooks, and returns the stat
 the reason when the state needs a look (`ErrNotFound`, or `ErrNotAtProvider` for a
 checkout that never finished).
 
-### email and email/scaleway
+### email and its adapters
 
 ```go
-type Message struct{ To, Subject, Text, HTML string } // Text required; HTML optional, a whole document
+type Message struct {
+	To, Subject, Text, HTML string // Text required; HTML optional, a whole document
+	Unsubscribe string             // one-click unsubscribe address: List-Unsubscribe and List-Unsubscribe-Post
+	Inline      []Inline           // images the HTML shows by cid:, carried in the message
+	Key         string             // a provider's idempotency key, where it has one
+}
+type Inline struct {
+	ContentID, Name, ContentType string
+	Data                         []byte
+}
+func CheckUnsubscribe(raw string) error             // https, or http on loopback; nothing a header breaks on
+func CheckInline(images []Inline, html string) error // unique content IDs, image types, names on one line
 type Sender interface{ Send(ctx context.Context, m Message) (id string, err error) }
 type Tracker interface {
 	Delivery(ctx context.Context, id string) (Delivery, time.Time, error) // Pending, Delivered, Failed
@@ -1434,8 +1446,20 @@ response body or the recipient.
 `smtp.New(smtp.Config{URL, From, FromName, ReplyTo})` sends to an SMTP server, such as
 Mailpit in development: `smtp://[user:password@]host[:port]`, port 587 by default. It
 requires STARTTLS unless the host is loopback. A message with HTML goes as
-`multipart/alternative`, its text first. It reports no delivery, so it is an
-`email.Sender`, not a `TrackingSender`.
+`multipart/alternative`, its text first; with inline images, the HTML and the images go
+together as `multipart/related`. It reports no delivery, so it is an `email.Sender`, not
+a `TrackingSender`.
+
+Mail people subscribe to, such as news, isn't transactional, and Scaleway's
+Transactional Email forbids it, so its adapter refuses a message with an `Unsubscribe`
+or `Inline`, rather than send it without them. `lettermint.New(lettermint.Config{Token,
+Route, From, FromName, ReplyTo})` sends through Lettermint, a European provider whose
+broadcast routes are for such mail: `Route` names the route. It sends `Unsubscribe` as
+the two headers mail apps need for their own unsubscribe button (RFC 8058), `Inline` as
+attachments with content IDs, `Key` as Lettermint's `Idempotency-Key` (honoured for 24
+hours), and always turns open and click tracking off, which would add a hidden image to
+each message and send its links through Lettermint. Errors carry the HTTP status, never
+the response body or the recipient.
 
 ## Configuration and naming
 

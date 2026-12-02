@@ -111,3 +111,22 @@ func TestDelivery(t *testing.T) {
 		t.Errorf("path %q", path)
 	}
 }
+
+func TestSendRefusesNews(t *testing.T) {
+	called := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { called = true }))
+	defer srv.Close()
+	s, _ := New(Config{SecretKey: "s", ProjectID: "p", From: "noreply@acme.example", APIURL: srv.URL})
+	for _, m := range []email.Message{
+		{Unsubscribe: "https://acme.example/unsubscribe?t=abc"},
+		{HTML: "<p>x</p>", Inline: []email.Inline{{ContentID: "a@acme.example", Name: "a.png", ContentType: "image/png", Data: []byte("x")}}},
+	} {
+		m.To, m.Subject, m.Text = "ada@example.com", "s", "t"
+		if _, err := s.Send(context.Background(), m); err == nil {
+			t.Errorf("sent %+v", m)
+		}
+	}
+	if called {
+		t.Error("called Scaleway")
+	}
+}

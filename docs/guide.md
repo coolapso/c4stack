@@ -602,6 +602,41 @@ as the app's name, puts `Preview` before them, hidden.
 writes the HTML too, by hand or with an `email.Body` and `email.Compose`, so a module
 refuses the two together. `examples/textlab/email.templ` is a complete layout.
 
+## Send news
+
+News, and any mail people can unsubscribe from, isn't transactional: Scaleway's
+Transactional Email forbids it, and its adapter refuses a message with an unsubscribe
+address. Send it through a provider for such mail, such as Lettermint's broadcast
+routes, with a sender of its own beside the transactional one:
+
+```go
+news, err := lettermint.New(lettermint.Config{
+	Token:    cfg.LettermintToken, // from the secret store
+	Route:    "news",              // the broadcast route's ID
+	From:     "news@acme.example",
+	FromName: "Acme",
+})
+
+_, err = news.Send(ctx, email.Message{
+	To:          address,
+	Subject:     subject,
+	Text:        text,
+	HTML:        html, // <img src="cid:chart@acme.example">
+	Unsubscribe: unsubscribeURL(account),
+	Inline:      []email.Inline{{ContentID: "chart@acme.example", Name: "chart.png", ContentType: "image/png", Data: png}},
+	Key:         fmt.Sprintf("news-%d-%s", issue, account), // a retry doesn't send it twice
+})
+```
+
+`Unsubscribe` gives mail apps their own unsubscribe button, which large providers
+require of bulk mail. The address must unsubscribe the person on a POST of
+`List-Unsubscribe=One-Click`, with no sign-in, CSRF token or question: mount it outside
+`web.CSRF` and authorise it with a token in the address that only the app can make,
+such as an HMAC of the account's ID. A visit to it, from the link in the message, shows
+a page that asks first, since mail scanners follow links. Images go in the message,
+not linked from the web, so opening it tells nobody anything. In development, `email/smtp`
+to Mailpit takes the same messages.
+
 ## Move or replace an account page
 
 **Move.** The keys and credits pages go wherever their group is. The account pages go

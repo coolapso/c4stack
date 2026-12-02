@@ -89,6 +89,11 @@ func (s *Scaleway) Send(ctx context.Context, m email.Message) (string, error) {
 	if m.Subject == "" || m.Text == "" {
 		return "", errors.New("scaleway: a message needs a subject and text")
 	}
+	// Transactional Email is for mail people don't subscribe to, and its attachments
+	// can't be shown inline: send news through an adapter for it, such as Lettermint's.
+	if m.Unsubscribe != "" || len(m.Inline) > 0 {
+		return "", errors.New("scaleway: Transactional Email takes no unsubscribe address or inline images")
+	}
 	body := map[string]any{
 		"project_id": s.cfg.ProjectID,
 		"from":       address{Email: s.cfg.From, Name: s.cfg.FromName},

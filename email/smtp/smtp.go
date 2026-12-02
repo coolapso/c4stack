@@ -10,6 +10,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/tls"
+	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -110,6 +111,14 @@ func (s *SMTP) Send(ctx context.Context, m email.Message) (string, error) {
 	if m.Subject == "" || m.Text == "" {
 		return "", errors.New("smtp: a message needs a subject and text")
 	}
+	if m.Unsubscribe != "" {
+		if err := email.CheckUnsubscribe(m.Unsubscribe); err != nil {
+			return "", fmt.Errorf("smtp: %w", err)
+		}
+	}
+	if err := email.CheckInline(m.Inline, m.HTML); err != nil {
+		return "", fmt.Errorf("smtp: %w", err)
+	}
 	id, msg, err := s.compose(m)
 	if err != nil {
 		return "", err
@@ -169,7 +178,8 @@ func (s *SMTP) Send(ctx context.Context, m email.Message) (string, error) {
 
 // compose writes the message: plain text, or plain text and HTML as alternatives, each
 // quoted-printable, with its headers on single lines, so nothing in a subject can add a
-// header.
+// header. The HTML and its inline images, if it has any, go together as
+// multipart/related, the images in base64.
 func (s *SMTP) compose(m email.Message) (string, []byte, error) {
 	raw := make([]byte, 16)
 	_, _ = rand.Read(raw)
@@ -188,6 +198,10 @@ func (s *SMTP) compose(m email.Message) (string, []byte, error) {
 	header("Subject", mime.QEncoding.Encode("utf-8", subject))
 	header("Date", time.Now().UTC().Format(time.RFC1123Z))
 	header("Message-ID", id)
+	if m.Unsubscribe != "" {
+		header("List-Unsubscribe", "<"+m.Unsubscribe+">")
+		header("List-Unsubscribe-Post", "List-Unsubscribe=One-Click")
+	}
 	header("MIME-Version", "1.0")
 	if m.HTML == "" {
 		header("Content-Type", "text/plain; charset=utf-8")
@@ -201,20 +215,23 @@ func (s *SMTP) compose(m email.Message) (string, []byte, error) {
 	// Text first: mail apps show the last alternative they can.
 	var body strings.Builder
 	mw := multipart.NewWriter(&body)
-	for _, alt := range []struct{ contentType, content string }{
-		{"text/plain; charset=utf-8", m.Text},
-		{"text/html; charset=utf-8", m.HTML},
-	} {
-		w, err := mw.CreatePart(textproto.MIMEHeader{
-			"Content-Type":              {alt.contentType},
-			"Content-Transfer-Encoding": {"quoted-printable"},
-		})
-		if err != nil {
-			return "", nil, err
-		}
-		if err := writeQP(w, alt.content); err != nil {
-			return "", nil, err
-		}
+	w, err := mw.CreatePart(textproto.MIMEHeader{
+		"Content-Type":              {"text/plain; charset=utf-8"},
+		"Content-Transfer-Encoding": {"quoted-printable"},
+	})
+	if err != nil {
+		return "", nil, err
+	}
+	if err := writeQP(w, m.Text); err != nil {
+		return "", nil, err
+	}
+	if len(m.Inline) == 0 {
+		err = writeHTML(mw, m.HTML)
+	} else {
+		err = writeRelated(mw, m.HTML, m.Inline)
+	}
+	if err != nil {
+		return "", nil, err
 	}
 	if err := mw.Close(); err != nil {
 		return "", nil, err
@@ -223,6 +240,66 @@ func (s *SMTP) compose(m email.Message) (string, []byte, error) {
 	b.WriteString("\r\n")
 	b.WriteString(body.String())
 	return id, []byte(b.String()), nil
+}
+
+// writeHTML adds the HTML to mw as a part of its own, quoted-printable.
+func writeHTML(mw *multipart.Writer, html string) error {
+	w, err := mw.CreatePart(textproto.MIMEHeader{
+		"Content-Type":              {"text/html; charset=utf-8"},
+		"Content-Transfer-Encoding": {"quoted-printable"},
+	})
+	if err != nil {
+		return err
+	}
+	return writeQP(w, html)
+}
+
+// writeRelated adds the HTML and its images to mw as one multipart/related part: the
+// HTML first, then each image in base64, inline, with its Content-ID.
+func writeRelated(mw *multipart.Writer, html string, images []email.Inline) error {
+	var related strings.Builder
+	rw := multipart.NewWriter(&related)
+	if err := writeHTML(rw, html); err != nil {
+		return err
+	}
+	for _, img := range images {
+		w, err := rw.CreatePart(textproto.MIMEHeader{
+			"Content-Type":              {img.ContentType},
+			"Content-Transfer-Encoding": {"base64"},
+			"Content-ID":                {"<" + img.ContentID + ">"},
+			"Content-Disposition":       {mime.FormatMediaType("inline", map[string]string{"filename": img.Name})},
+		})
+		if err != nil {
+			return err
+		}
+		if err := writeBase64(w, img.Data); err != nil {
+			return err
+		}
+	}
+	if err := rw.Close(); err != nil {
+		return err
+	}
+	w, err := mw.CreatePart(textproto.MIMEHeader{
+		"Content-Type": {`multipart/related; type="text/html"; boundary="` + rw.Boundary() + `"`},
+	})
+	if err != nil {
+		return err
+	}
+	_, err = io.WriteString(w, related.String())
+	return err
+}
+
+// writeBase64 writes data in base64, in lines of 76 characters with CRLF ends.
+func writeBase64(w io.Writer, data []byte) error {
+	encoded := base64.StdEncoding.EncodeToString(data)
+	for len(encoded) > 0 {
+		n := min(76, len(encoded))
+		if _, err := io.WriteString(w, encoded[:n]+"\r\n"); err != nil {
+			return err
+		}
+		encoded = encoded[n:]
+	}
+	return nil
 }
 
 // writeQP writes s quoted-printable, with CRLF line ends.
