@@ -741,6 +741,13 @@ request.
 Allow: func(address string) bool { return slices.Contains(cfg.Staff, address) },
 ```
 
+`Config.Note` adds the app's own words under the sign-in form, where people sign up
+too, such as the news it will email them:
+
+```go
+Note: templ.Raw(`<p>We email you news now and then. Turn it off on your account page.</p>`),
+```
+
 The security values (code length and lifetime, attempts, session lifetimes, limits) are
 fixed. The one setting is `MaxCodesPerHour`, an optional ceiling on the codes the whole
 app sends in an hour, to protect the sending domain. `docs/sign-in.md` explains every

@@ -17,6 +17,8 @@ type loginData struct {
 	scriptURL string
 	options   string
 	finish    string
+	// note is the app's, under the form (Config.Note).
+	note templ.Component
 }
 
 // loginPage asks for an address. Its script offers the browser's passkeys in the
@@ -62,6 +64,11 @@ templ loginPage(d loginData) {
 				<p class="notice danger" role="alert" data-passkey-error hidden></p>
 			</div>
 		</section>
+		if d.note != nil {
+			<div class="hint">
+				@d.note
+			</div>
+		}
 		<script src={ d.scriptURL } defer></script>
 	</div>
 }

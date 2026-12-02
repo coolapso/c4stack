@@ -132,6 +132,7 @@ func (p *loginPages) loginData(c *gin.Context, next, address string) loginData {
 		scriptURL: p.l.assets.URL("local/passkey.js"),
 		options:   p.l.loginPath + "/passkey/options",
 		finish:    p.l.loginPath + "/passkey",
+		note:      p.l.cfg.Note,
 	}
 }
 

@@ -823,6 +823,7 @@ type Config struct {
 	Message         func(Notice) email.Message // optional: the app's own emails
 	Layout          email.Layout               // optional: the default emails' HTML, in the app's look
 	Allow           func(address string) bool  // optional: the only addresses that may sign up and sign in
+	Note            templ.Component            // optional: the app's words under the sign-in form
 }
 
 func New(a *app.App, cfg Config) (*Local, error) // registers the commands and the jobs

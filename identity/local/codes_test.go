@@ -11,6 +11,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/a-h/templ"
 )
 
 func TestSignUpThenSignIn(t *testing.T) {
@@ -418,5 +420,18 @@ func TestSignedInVisitorSkipsTheLoginPage(t *testing.T) {
 	r := b.get("/login?next=/account/settings")
 	if r.status != http.StatusSeeOther || r.location != "/account/settings" {
 		t.Fatalf("%d %s", r.status, r.location)
+	}
+}
+
+func TestLoginPageShowsTheNote(t *testing.T) {
+	f := newFixtureWith(t, func(cfg *Config) {
+		cfg.Note = templ.Raw(`<p data-note>We email you news now and then.</p>`)
+	})
+	b := f.browser("192.0.2.1")
+	if r := b.get("/login"); !strings.Contains(r.body, `<div class="hint"><p data-note>We email you news now and then.</p></div>`) {
+		t.Fatalf("no note in %s", r.body)
+	}
+	if r := newFixture(t).browser("192.0.2.1").get("/login"); strings.Contains(r.body, `class="hint"><`) {
+		t.Fatalf("a note without Config.Note: %s", r.body)
 	}
 }

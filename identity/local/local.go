@@ -28,6 +28,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/a-h/templ"
 	"github.com/coolapso/c4stack/app"
 	"github.com/coolapso/c4stack/email"
 	"github.com/coolapso/c4stack/identity"
@@ -128,6 +129,9 @@ type Config struct {
 	// text. Zero sends them as text alone. It styles only the default words: with
 	// Message, the app writes the HTML too, so the two can't be set together.
 	Layout email.Layout
+	// Note is shown on the sign-in page, under the form, where people sign up too: what
+	// signing up brings, such as the emails the app will send them. Zero shows nothing.
+	Note templ.Component
 }
 
 // Local is the provider. It implements identity.TxProvider, and the profile UI that the
