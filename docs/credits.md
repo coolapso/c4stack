@@ -24,7 +24,7 @@ Every change to credit is a row in `credit_ledger`:
 | `top_up` | + | the webhook, for a paid purchase; another module, for an order it took (`Tx.CreditOrder`) |
 | `refund`, `chargeback` | − | the webhook, for a refunded or disputed purchase; another module (`Tx.ReverseOrder`) |
 | `usage` | − | the app, for work (`Debit`, `Tx.Debit`, `Tx.Capture`) |
-| `adjustment` | ± | the app or an operator (`Adjust`, `credits adjust`) |
+| `adjustment` | ± | the app or an operator (`Adjust`, `Deduct`, `credits adjust`) |
 | `expiry` | − | credit expiry, when that module is enabled |
 | `forfeit` | − | account deletion, for remaining credit |
 | `transfer` | ± | another module, moving an account's credit to another account (`Transfer`) |
@@ -42,7 +42,8 @@ These rules hold:
   same reference with another amount returns `ErrConflict`.
 - **Debits never take available credit below zero.** Available credit is the balance
   minus what the app's `Holds` function reports. `Capture`, adjustments and reversals
-  can make the balance negative.
+  can make the balance negative. `Deduct` is the adjustment that can't: it takes credit
+  away only within the available credit, and returns `ErrInsufficient` beyond it.
 - **A transfer moves the whole balance once.** `Transfer` locks both accounts, refuses
   while the app holds any of the first account's credit (`ErrHeld`), and writes one
   entry on each account with the same reference. It moves the first account's purchases

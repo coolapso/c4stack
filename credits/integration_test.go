@@ -471,6 +471,50 @@ func TestWebhooksThatNeedAnOperator(t *testing.T) {
 	}
 }
 
+func TestDeductTakesOnlyAvailableCredit(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	ada := f.account(t, "ada")
+	f.credits.Adjust(ctx, ada, 100, "seed", "")
+	err := f.credits.WithAccount(ctx, ada, func(tx *Tx) error {
+		_, err := tx.SQL().ExecContext(ctx, `INSERT INTO jobs (id, account_id, reserved_cents) VALUES ('a', $1, 30)`, ada)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 100 with 30 held: 70 can go, 71 can't.
+	if err := f.credits.Deduct(ctx, ada, 71, "too-much", "Correction"); !errors.Is(err, ErrInsufficient) {
+		t.Fatalf("deducting more than is available: %v, want ErrInsufficient", err)
+	}
+	if err := f.credits.Deduct(ctx, ada, 0, "nothing", ""); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("deducting nothing: %v, want ErrInvalid", err)
+	}
+	// Repeating it takes the credit once, though nothing is available any more.
+	for range 2 {
+		if err := f.credits.Deduct(ctx, ada, 70, "correction", "Correction"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := f.credits.Deduct(ctx, ada, 60, "correction", "Correction"); !errors.Is(err, ErrConflict) {
+		t.Fatalf("the reference with another amount: %v, want ErrConflict", err)
+	}
+	sum, err := f.credits.Summary(ctx, ada)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sum.BalanceCents != 30 || sum.AvailableCents != 0 {
+		t.Fatalf("balance %d, available %d, want 30 and 0", sum.BalanceCents, sum.AvailableCents)
+	}
+	entries, _, err := f.credits.History(ctx, ada, 1, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 2 || entries[0].Kind != KindAdjustment || entries[0].AmountCents != -70 {
+		t.Fatalf("ledger %+v, want the seed and one adjustment of -70", entries)
+	}
+}
+
 func TestCaptureSettlesAHeldCharge(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()

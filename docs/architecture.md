@@ -995,11 +995,13 @@ type Config struct {
 func New(a *app.App, accts *accounts.Accounts, cfg Config) (*Credits, error)
 func (cr *Credits) Debit(ctx context.Context, accountID string, cents int64, reference, description string) error
 func (cr *Credits) Adjust(ctx context.Context, accountID string, cents int64, reference, description string) error
+func (cr *Credits) Deduct(ctx context.Context, accountID string, cents int64, reference, description string) error // a negative adjustment, within available credit
 func (cr *Credits) WithAccount(ctx context.Context, accountID string, fn func(tx *Tx) error) error
 func (tx *Tx) SQL() *sql.Tx
 func (tx *Tx) Balance() (int64, error)
 func (tx *Tx) Available() (int64, error)
 func (tx *Tx) Debit(cents int64, reference, description string) error   // within available credit
+func (tx *Tx) Deduct(cents int64, reference, description string) error  // a negative adjustment, within available credit
 func (tx *Tx) Capture(cents int64, reference, description string) error // work a hold reserved
 func (tx *Tx) Expire(cents int64) error                                  // for credits/expiry
 func (cr *Credits) Lock(ctx context.Context, tx *sql.Tx, accountID string) (*Tx, error) // in the caller's transaction

@@ -37,7 +37,7 @@ func sub(fsys fs.FS, dir string) fs.FS {
 }
 
 var (
-	// ErrInsufficient means a debit exceeds the available credit.
+	// ErrInsufficient means a debit or a deduction exceeds the available credit.
 	ErrInsufficient = errors.New("credits: insufficient credit")
 	// ErrConflict means a reference was already used for a different amount or kind.
 	ErrConflict = errors.New("credits: the reference was already used differently")
@@ -238,6 +238,30 @@ func (t *Tx) adjust(cents int64, reference, description string) error {
 	return t.insert(KindAdjustment, cents, &reference, description)
 }
 
+// Deduct takes credit away as a correction: an adjustment entry, like Adjust with a
+// negative amount, but never more than the available credit. It fails with
+// ErrInsufficient when cents exceeds it. Repeating a deduction with the same reference
+// and amount succeeds without taking credit twice.
+func (t *Tx) Deduct(cents int64, reference, description string) error {
+	if cents <= 0 {
+		return ErrInvalid
+	}
+	if err := checkEntry(reference, description); err != nil {
+		return err
+	}
+	if done, err := t.recorded(KindAdjustment, -cents, reference); done || err != nil {
+		return err
+	}
+	avail, err := t.Available()
+	if err != nil {
+		return err
+	}
+	if cents > avail {
+		return ErrInsufficient
+	}
+	return t.insert(KindAdjustment, -cents, &reference, description)
+}
+
 // Expire removes credit that expired, as one expiry entry. The credits/expiry module
 // calls it after checking, under the account lock, that the credit is due; apps take
 // credit with Debit.
@@ -328,6 +352,15 @@ func (cr *Credits) Debit(ctx context.Context, accountID string, cents int64, ref
 func (cr *Credits) Adjust(ctx context.Context, accountID string, cents int64, reference, description string) error {
 	return cr.WithAccount(ctx, accountID, func(tx *Tx) error {
 		return tx.adjust(cents, reference, description)
+	})
+}
+
+// Deduct takes credit away as a correction, never more than the available credit: it
+// fails with ErrInsufficient when cents exceeds it. Idempotent per reference, and an
+// adjustment entry like Adjust's.
+func (cr *Credits) Deduct(ctx context.Context, accountID string, cents int64, reference, description string) error {
+	return cr.WithAccount(ctx, accountID, func(tx *Tx) error {
+		return tx.Deduct(cents, reference, description)
 	})
 }
 
