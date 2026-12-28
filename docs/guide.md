@@ -137,7 +137,7 @@ While the page lists them, checks run in read-only transactions: one that asks a
 system records the question with the app's own database handle, and a worker answers it.
 `subscriptions` adds "No subscription renews".
 
-## Enable API keys, credits or expiry
+## Enable API keys, credits, alerts or expiry
 
 Each module needs its migrations in `main.go`, its constructor, and a `Mount` for its
 page on a group of its own. List module migrations before the app's own.
@@ -148,6 +148,7 @@ Migrations: []app.Migrations{
 	accounts.Migrations,
 	apikeys.Migrations,
 	credits.Migrations,
+	alerts.Migrations,
 	expiry.Migrations,
 	{Namespace: "app", Files: migrations.Files},
 },
@@ -186,6 +187,20 @@ Without `Payments`, credits still work: the balance, the transactions and the ap
 charges stay, the credits page says that buying credit is not available, and `Webhook`
 answers 404. Use it while a payment provider reviews the site, or in a process that
 only spends credit.
+
+**Low-credit alerts** need credits and any `email.Sender`. Owners choose the amount, so
+nobody is alerted until the app sets one:
+
+```go
+al, err := alerts.New(a, alerts.Config{Sender: mail, AppName: "Acme", CreditsURL: cfg.PublicURL + "/account/credits"})
+// in a handler behind accounts.RequireSignIn
+alreadyBelow, err := al.Set(c.Request.Context(), accounts.Current(c).ID, 500)
+```
+
+`Threshold` returns the amount for the form, 0 without an alert, and `TurnOff` removes
+it. The module brings no page. When `alreadyBelow` is true, tell the owner that the
+first alert waits until they add credit and the balance drops below the amount again.
+`OnRun` receives every run's `Result`, for metrics.
 
 **Expiry** needs credits and an email sender that reports delivery, an
 `email.TrackingSender` such as the Scaleway adapter. Without one it refuses to start, so
@@ -548,8 +563,8 @@ layout := ui.Layout{
 
 ## Give the emails your look
 
-The emails C4Stack writes, `identity/local`'s codes and notices and `credits/expiry`'s
-warning, are plain text. Give their module a `Layout` and each gets an HTML version
+The emails C4Stack writes, `identity/local`'s codes and notices, `credits/alerts`'
+alert and `credits/expiry`'s warning, are plain text. Give their module a `Layout` and each gets an HTML version
 too, in the app's look, beside the same text: mail apps show the HTML, and people who
 prefer text, or whose mail app shows none, read the text. The words stay the defaults,
 in the app's name.
@@ -862,6 +877,7 @@ Providers are small interfaces. Implement one and pass it where the default goes
 |---|---|---|
 | `identity.Provider` | `Name`, `Authenticate`, `Logout`, `Delete` | `accounts.New` |
 | `payments.Provider` | `Name`, `CheckoutOrigin`, `CreateCheckout`, `ParseWebhook` | `credits.Config.Payments` |
+| `email.Sender` | `Send` | `alerts.Config.Sender`, `local.Config.Sender` |
 | `email.TrackingSender` | `Send`, `Delivery` | `expiry.Config.Sender` |
 
 ```go

@@ -31,6 +31,7 @@ registers.
 | `payments` | The payment provider interface, and the optional ones for subscriptions and marketplaces |
 | `payments/creem` | The Creem adapter |
 | `credits` | Opt-in. Ledger, holds, purchases, webhooks, history and the credits page |
+| `credits/alerts` | Opt-in. Emails owners when their credit drops below an amount they chose |
 | `credits/expiry` | Opt-in. Expires unused credit after a delivered warning |
 | `credits/marketplace` | Opt-in. Sells credit on a provider's marketplace, where AI agents buy it and receive an API key; owners claim the accounts |
 | `subscriptions` | Opt-in. Subscriptions through a payment provider: checkout, webhooks, reviews and the settings panel |
@@ -53,7 +54,7 @@ through `app`.
   `email` to send codes. Nothing depends on it.
 - `accounts` depends on `identity`. `apikeys`, `oidc`, `credits` and `subscriptions`
   depend on `accounts`.
-  `credits/expiry` depends on `credits` and `email`. `credits/marketplace` depends on
+  `credits/alerts` and `credits/expiry` depend on `credits` and `email`. `credits/marketplace` depends on
   `credits` and `apikeys`: it sells credit and delivers keys. Nothing points back:
   `accounts` learns about other modules only through the deletion hooks they register.
 - The app depends on everything it uses.
@@ -1067,6 +1068,47 @@ On account deletion, the credits hook forfeits a positive balance. The foreign k
 anonymise the account's ledger and purchases; the ledger's append-only trigger allows that
 one change and clears the descriptions. [The credits contract](credits.md) has the full
 rules and the webhook outcome table.
+
+### credits/alerts (opt-in)
+
+```go
+type Config struct {
+	Sender     email.Sender                                   // required
+	AppName    string                                         // named in the default alert
+	CreditsURL string                                         // linked from the alert
+	Message    func(Notice) email.Message                     // optional: the app's own alert
+	Layout     email.Layout                                   // optional: the default alert's HTML, in the app's look
+	OnRun      func(ctx context.Context, r Result, err error) // optional: each run's outcome
+}
+
+type Result struct{ Sent, Failed int }
+
+func New(a *app.App, cfg Config) (*Alerts, error)
+func (al *Alerts) Threshold(ctx context.Context, accountID string) (int64, error) // 0: no alert
+func (al *Alerts) Set(ctx context.Context, accountID string, cents int64) (alreadyBelow bool, err error)
+func (al *Alerts) TurnOff(ctx context.Context, accountID string) error
+func (al *Alerts) Run(ctx context.Context) (Result, error)
+```
+
+```sql
+credit_alerts(account_id → accounts ON DELETE CASCADE, threshold_cents, alerted_at,
+              retry_after)
+```
+
+The module has no page: the app puts the amount in a form of its own and calls `Set`.
+`New` registers a job that runs every minute during `serve`.
+
+- **One email per drop.** After an alert, the next waits until added credit has brought
+  the balance back to the amount. The ledger's entries since the last alert decide it,
+  so a purchase spent between two runs still counts.
+- **An amount above the balance** sends nothing at once: the owner chose it knowing the
+  balance. `Set` reports it, and the first alert waits for the next drop.
+- **Replicas.** Each alert is recorded, sent and committed under its row's lock, so
+  replicas don't duplicate it. A failed commit sends it again.
+- **Failures.** An email the provider refuses is tried again after 15 minutes. Delivery
+  is not tracked, because nothing depends on it.
+
+Alerts go only to a primary address that one of the account's identities verifies.
 
 ### credits/expiry (opt-in)
 

@@ -11,7 +11,7 @@ environment prefix `ACME_`.
 | Hanko | every app on Hanko's sign-in | A tenant with the app's URL. Allow account deletion, so deletion can go through the app. Require email verification: accounts are linked by verified address. The `hanko` cookie must reach the app's host. |
 | Creem | buying credit | A one-time product with a custom price, and a webhook to `https://<host>/webhooks/payments` (or wherever the app mounts `Webhook`). Use a `creem_test_` key until you go live. |
 | Creem | subscriptions | A recurring product for each thing the app sells, and a webhook to `https://<host>/webhooks/subscriptions` (or wherever the app mounts the module's `Webhook`). Each webhook has a secret of its own: with credit too, give this one's as `SubscriptionWebhookSecret`. The customer portal cancels at once unless the store's Settings > Billing > Subscription cancellation is "At period end"; the settings page always cancels at the period's end. |
-| Scaleway Transactional Email | credit expiry | A project with a verified sending domain and a key allowed to send. |
+| Scaleway Transactional Email | credit expiry, and low-credit alerts unless another sender sends them | A project with a verified sending domain and a key allowed to send. |
 | PostgreSQL | every app | PostgreSQL 13 or later; C4Stack is tested with 18. |
 
 Infisical, or any other secret store, injects the configuration as environment
@@ -336,6 +336,13 @@ pending and failed answers through `OnAnswer`.
 **Unclaimed credit.** The hourly job expires the credit of unclaimed accounts after
 `InactiveMonths` without activity, with no warning, and deletes them. Expired credit is
 an `expiry` entry like any other. `marketplace run` runs it now.
+
+### Low-credit alerts
+
+With the alerts module, the server looks every minute for accounts whose balance dropped
+below the amount their owner chose, and emails each once per drop. A failed alert is
+logged with its account ID and tried again after 15 minutes. Apps that record metrics
+get every run's outcome through the module's `OnRun`.
 
 ### Credit expiry
 

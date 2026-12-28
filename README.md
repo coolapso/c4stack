@@ -51,6 +51,7 @@ file to fill in.
 | `oidc` | Opt-in OpenID Connect provider, so other services sign people in with the app's accounts |
 | `payments`, `payments/creem` | The payment provider interface and the Creem adapter |
 | `credits` | Opt-in prepaid credit: ledger, holds, purchases, webhooks and history |
+| `credits/alerts` | Opt-in emails when credit drops below an amount the account's owner chose |
 | `credits/expiry` | Opt-in expiry of unused credit, after a delivered warning |
 | `credits/marketplace` | Opt-in sales of credit on a payment provider's marketplace, such as Creem's Agentic Marketplace, where AI agents buy it and receive an API key |
 | `subscriptions` | Opt-in subscriptions through a payment provider: checkout, webhooks, reviews and a settings panel |
