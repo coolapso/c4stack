@@ -5,6 +5,7 @@ import (
 	"context"
 	"io"
 	"log/slog"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -330,6 +331,28 @@ func TestCSRFRejectionsCanBeRendered(t *testing.T) {
 	b := newBrowser(t, r)
 	if rec := b.post("/submit", url.Values{}, nil); rec.Code != http.StatusForbidden || rec.Body.String() != "error page" {
 		t.Fatalf("rejection: %d %q", rec.Code, rec.Body.String())
+	}
+}
+
+// An upload that can't be written to a temporary file is the server's failure, and the
+// log says why.
+func TestCSRFUploadWithoutTemporaryFiles(t *testing.T) {
+	t.Setenv("TMPDIR", "/nonexistent")
+	var log bytes.Buffer
+	r := newEngine(t, Config{Logger: slog.New(slog.NewTextHandler(&log, nil))})
+	r.POST("/upload", CSRF, func(c *gin.Context) { c.Status(http.StatusOK) })
+	b := newBrowser(t, r)
+	var body bytes.Buffer
+	mw := multipart.NewWriter(&body)
+	_ = mw.WriteField(CSRFField, b.token)
+	part, _ := mw.CreateFormFile("file", "big.png")
+	_, _ = part.Write(make([]byte, 64<<10))
+	_ = mw.Close()
+	rec := request(r, http.MethodPost, "https://app.example/upload", &body, http.Header{
+		"Content-Type": {mw.FormDataContentType()}, "Origin": {"https://app.example"}, "Cookie": {b.cookie},
+	})
+	if rec.Code != http.StatusInternalServerError || !strings.Contains(log.String(), "/nonexistent") {
+		t.Fatalf("%d, log:\n%s", rec.Code, log.String())
 	}
 }
 

@@ -242,6 +242,9 @@ Each kind of route uses one check:
 - `accounts.RequireSignIn` includes the CSRF check. Sign-in is cookie-based, so a signed-in
   route cannot be left unprotected.
 - Public forms use `web.CSRF`.
+- It parses the form, and a multipart form's files past 32 KB go to temporary files, so an
+  app that takes uploads needs a writable `/tmp`, also in a container with a read-only file
+  system. Without one the request is answered 500, and the log says why.
 - API-key routes and webhooks use neither, and ignore cookies.
 
 **CSP.** The default policy is:

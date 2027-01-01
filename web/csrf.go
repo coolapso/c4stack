@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"errors"
+	"io/fs"
 	"net/http"
 	"net/url"
 	"strings"
@@ -88,6 +89,11 @@ func CSRF(c *gin.Context) {
 		if err := parseForm(c.Request); err != nil {
 			if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
 				fail(c, http.StatusRequestEntityTooLarge)
+			} else if path, ok := errors.AsType[*fs.PathError](err); ok {
+				// Not the request's fault: an upload's temporary file can't be written, such
+				// as in a container with a read-only file system and no /tmp.
+				Log(c).Error("writing an upload to a temporary file", "error", path)
+				fail(c, http.StatusInternalServerError)
 			} else {
 				fail(c, http.StatusBadRequest)
 			}
