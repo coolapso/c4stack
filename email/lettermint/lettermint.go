@@ -16,21 +16,25 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/mail"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/coolapso/c4stack/email"
+	"github.com/coolapso/c4stack/internal/refusal"
 )
 
 // Config configures the adapter.
 type Config struct {
 	// Token is the Lettermint project's API token.
 	Token string
-	// Route is the ID of the route messages go through, such as a broadcast route for
-	// news. Zero means the project's default route.
+	// Route is the slug of the route messages go through, such as "broadcast", a
+	// project's broadcast route unless it was named otherwise, for news. It isn't the
+	// route's ID, which Lettermint refuses. Zero means the project's default route.
 	Route string
 	// From is the sender's address on the project's verified domain, and FromName its
 	// name.
@@ -115,7 +119,7 @@ type request struct {
 
 // Send hands m to Lettermint and returns its message ID there. m.Key goes as the
 // request's Idempotency-Key, which Lettermint honours for 24 hours. Errors carry the
-// HTTP status at most, never the recipient or Lettermint's response body.
+// HTTP status and the reason Lettermint gives, with any address in it masked.
 func (l *Lettermint) Send(ctx context.Context, m email.Message) (string, error) {
 	if !plainAddress(m.To) {
 		return "", errors.New("lettermint: invalid recipient address")
@@ -198,10 +202,33 @@ func (l *Lettermint) call(ctx context.Context, payload []byte, key string, out a
 	defer resp.Body.Close()
 	data, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		return fmt.Errorf("answered %d", resp.StatusCode)
+		return refused(resp.StatusCode, data)
 	}
 	if json.Unmarshal(data, out) != nil {
 		return errors.New("unreadable response")
 	}
 	return nil
+}
+
+// refused is Lettermint's refusal with its reason, in whichever of its shapes: an error
+// with a code and a message, or a message with what's wrong with each field.
+func refused(status int, data []byte) error {
+	var body struct {
+		Error struct {
+			Code    string `json:"code"`
+			Message string `json:"message"`
+		} `json:"error"`
+		Message string              `json:"message"`
+		Errors  map[string][]string `json:"errors"`
+	}
+	// Each shape leaves the others' fields out; what can't be read gives no reason.
+	_ = json.Unmarshal(data, &body)
+	if body.Message == body.Error.Message {
+		body.Message = ""
+	}
+	fields := []string{body.Error.Code, body.Error.Message, body.Message}
+	for _, name := range slices.Sorted(maps.Keys(body.Errors)) {
+		fields = append(fields, name+": "+strings.Join(body.Errors[name], " "))
+	}
+	return refusal.Error(status, fields...)
 }

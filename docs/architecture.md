@@ -1484,8 +1484,10 @@ layout, a message is text alone. A module's `Message` replaces the default words
 and all, so a module refuses `Message` and `Layout` together.
 
 `scaleway.New(scaleway.Config{SecretKey, ProjectID, Region, From, FromName, ReplyTo})`.
-The region defaults to `fr-par`. Errors carry the HTTP status, never the provider's
-response body or the recipient.
+The region defaults to `fr-par`. Errors carry the HTTP status and the reason the
+provider gives (its type, message and what's wrong with each argument), so a log says why
+an email was refused; never the whole response body, and any address in the reason is
+masked.
 
 `smtp.New(smtp.Config{URL, From, FromName, ReplyTo})` sends to an SMTP server, such as
 Mailpit in development: `smtp://[user:password@]host[:port]`, port 587 by default. It
@@ -1498,12 +1500,13 @@ Mail people subscribe to, such as news, isn't transactional, and Scaleway's
 Transactional Email forbids it, so its adapter refuses a message with an `Unsubscribe`
 or `Inline`, rather than send it without them. `lettermint.New(lettermint.Config{Token,
 Route, From, FromName, ReplyTo})` sends through Lettermint, a European provider whose
-broadcast routes are for such mail: `Route` names the route. It sends `Unsubscribe` as
+broadcast routes are for such mail: `Route` is the route's slug (such as `broadcast`),
+not its ID. It sends `Unsubscribe` as
 the two headers mail apps need for their own unsubscribe button (RFC 8058), `Inline` as
 attachments with content IDs, `Key` as Lettermint's `Idempotency-Key` (honoured for 24
 hours), and always turns open and click tracking off, which would add a hidden image to
-each message and send its links through Lettermint. Errors carry the HTTP status, never
-the response body or the recipient.
+each message and send its links through Lettermint. Errors carry the HTTP status and
+Lettermint's reason, as the Scaleway adapter's do.
 
 ## Configuration and naming
 

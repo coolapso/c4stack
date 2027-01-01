@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/coolapso/c4stack/email"
+	"github.com/coolapso/c4stack/internal/refusal"
 )
 
 // Config configures the adapter.
@@ -80,8 +81,8 @@ type address struct {
 	Name  string `json:"name,omitempty"`
 }
 
-// Send hands m to Scaleway and returns its ID there. Errors carry the HTTP status at
-// most, never the recipient or Scaleway's response body.
+// Send hands m to Scaleway and returns its ID there. Errors carry the HTTP status
+// and the reason Scaleway gives, with any address in it masked.
 func (s *Scaleway) Send(ctx context.Context, m email.Message) (string, error) {
 	if _, err := mail.ParseAddress(m.To); err != nil || strings.Contains(m.To, "<") {
 		return "", errors.New("scaleway: invalid recipient address")
@@ -171,10 +172,31 @@ func (s *Scaleway) call(ctx context.Context, method, endpoint string, payload []
 	defer resp.Body.Close()
 	data, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		return fmt.Errorf("answered %d", resp.StatusCode)
+		return refused(resp.StatusCode, data)
 	}
 	if json.Unmarshal(data, out) != nil {
 		return errors.New("unreadable response")
 	}
 	return nil
+}
+
+// refused is Scaleway's refusal with its reason: its type, its message and what's wrong
+// with each argument, never the argument's value.
+func refused(status int, data []byte) error {
+	var body struct {
+		Type    string `json:"type"`
+		Message string `json:"message"`
+		Details []struct {
+			Argument string `json:"argument_name"`
+			Reason   string `json:"reason"`
+			Help     string `json:"help_message"`
+		} `json:"details"`
+	}
+	// What can't be read gives no reason.
+	_ = json.Unmarshal(data, &body)
+	fields := []string{body.Type, body.Message}
+	for _, d := range body.Details {
+		fields = append(fields, d.Argument, d.Reason, d.Help)
+	}
+	return refusal.Error(status, fields...)
 }

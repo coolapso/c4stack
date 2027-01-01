@@ -627,7 +627,7 @@ routes, with a sender of its own beside the transactional one:
 ```go
 news, err := lettermint.New(lettermint.Config{
 	Token:    cfg.LettermintToken, // from the secret store
-	Route:    "news",              // the broadcast route's ID
+	Route:    "news",              // the broadcast route's slug, not its ID
 	From:     "news@acme.example",
 	FromName: "Acme",
 })

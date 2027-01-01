@@ -7,7 +7,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 
 	"github.com/coolapso/c4stack/email"
@@ -30,14 +29,14 @@ func TestNew(t *testing.T) {
 func TestSend(t *testing.T) {
 	var got map[string]any
 	var path, token, key string
-	status := http.StatusAccepted
+	status, refusal := http.StatusAccepted, ""
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		path, token, key = r.URL.Path, r.Header.Get("x-lettermint-token"), r.Header.Get("Idempotency-Key")
 		got = nil
 		json.NewDecoder(r.Body).Decode(&got)
 		w.WriteHeader(status)
 		if status != http.StatusAccepted {
-			io.WriteString(w, `{"message":"rejected ada@example.com"}`)
+			io.WriteString(w, refusal)
 			return
 		}
 		io.WriteString(w, `{"message_id":"f47ac10b","status":"pending"}`)
@@ -91,9 +90,15 @@ func TestSend(t *testing.T) {
 	}
 
 	status = http.StatusUnprocessableEntity
-	_, err = l.Send(context.Background(), m)
-	if err == nil || strings.Contains(err.Error(), "ada@example.com") || !strings.Contains(err.Error(), "422") {
-		t.Fatalf("error %v", err)
+	for body, want := range map[string]string{
+		`{"error":{"code":"VALIDATION_ERROR","message":"Recipient 'ada@example.com' is not a verified team member."}}`:  "lettermint: send: answered 422: VALIDATION_ERROR: Recipient '(address)' is not a verified team member.",
+		`{"message":"The given data was invalid.","errors":{"to":["Not ada@example.com."],"route":["No such route."]}}`: "lettermint: send: answered 422: The given data was invalid.: route: No such route.: to: Not (address)",
+		`<html>ada@example.com</html>`: "lettermint: send: answered 422",
+	} {
+		refusal = body
+		if _, err := l.Send(context.Background(), m); err == nil || err.Error() != want {
+			t.Errorf("refused with %s: %v, want %s", body, err, want)
+		}
 	}
 	status = http.StatusAccepted
 	for _, bad := range []email.Message{

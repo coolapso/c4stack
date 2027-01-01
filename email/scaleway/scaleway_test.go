@@ -6,7 +6,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 	"time"
 
@@ -35,7 +34,7 @@ func TestSend(t *testing.T) {
 		json.NewDecoder(r.Body).Decode(&got)
 		w.WriteHeader(status)
 		if status != http.StatusOK {
-			io.WriteString(w, `{"message":"rejected ada@example.com"}`)
+			io.WriteString(w, `{"type":"invalid_arguments","message":"rejected ada@example.com","details":[{"argument_name":"from","reason":"constraint","help_message":"the domain is not verified","value":"secret"}]}`)
 			return
 		}
 		io.WriteString(w, `{"emails":[{"id":"655c27f2","status":"new","rcpt_to":"ada@example.com"}]}`)
@@ -70,8 +69,8 @@ func TestSend(t *testing.T) {
 
 	status = http.StatusUnprocessableEntity
 	_, err = s.Send(context.Background(), m)
-	if err == nil || strings.Contains(err.Error(), "ada@example.com") || !strings.Contains(err.Error(), "422") {
-		t.Fatalf("error %v", err)
+	if want := "scaleway: send: answered 422: invalid_arguments: rejected (address): from: constraint: the domain is not verified"; err == nil || err.Error() != want {
+		t.Fatalf("error %v, want %s", err, want)
 	}
 	if _, err := s.Send(context.Background(), email.Message{To: "Ada <ada@example.com>", Subject: "s", Text: "t"}); err == nil {
 		t.Error("accepted a recipient with a display name")

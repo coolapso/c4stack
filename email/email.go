@@ -126,7 +126,8 @@ func contentID(id string) bool {
 type Sender interface {
 	// Send hands m to the provider and returns the provider's ID for it. A nil error
 	// means the provider accepted the message, not that it arrived. Callers log the
-	// error, so it must not carry the recipient or the message's text.
+	// error, so it says why the provider refused, but must not carry the recipient or the
+	// message's text.
 	Send(ctx context.Context, m Message) (id string, err error)
 }
 
