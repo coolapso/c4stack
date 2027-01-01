@@ -240,7 +240,7 @@ func serveTaskfiles(t *testing.T, work, n, next string) *httptest.Server {
 	t.Helper()
 	repo := filepath.Join(work, "repo")
 	gitIn := func(args ...string) {
-		cmd := exec.Command("git", append([]string{"-c", "user.name=test", "-c", "user.email=test@example.com"}, args...)...)
+		cmd := exec.Command("git", append([]string{"-c", "user.name=test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false"}, args...)...)
 		cmd.Dir = repo
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("git %v: %v\n%s", args, err, out)
